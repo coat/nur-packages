@@ -9,17 +9,18 @@
   util-linux,
   unar,
   _7zz-rar,
+  igir,
   withUnfreeRar ? false,
 }:
 stdenv.mkDerivation rec {
   pname = "romarr";
-  version = "1.13.2";
+  version = "1.16.1";
 
   src = fetchFromGitHub {
     owner = "BlizzHacker";
     repo = "romarr";
     rev = "v${version}";
-    hash = "sha256-L6cMfeJYLAs8zcECpWL5GcvvK+AcfZ3JUN5hPyrl4hw=";
+    hash = "sha256-XKbbSSR4Ti5wNL3N1CkLF1z36zwPsgYDYyZ7vehOEQ8=";
   };
 
   nativeBuildInputs = [makeWrapper];
@@ -53,10 +54,15 @@ stdenv.mkDerivation rec {
     # when that is on PATH, as the upstream Dockerfile installs both. Mounting
     # also needs `fusermount3`, which only works setuid, so that one comes from
     # the system PATH (/run/wrappers/bin on NixOS).
+    #
+    # romarr/hub.py::igir_status runs `igir` from PATH (1G1R library
+    # verification); both upstream images bundle Igir at the version pinned
+    # in docker/igir/package.json (IGIR_VERSION in hub.py).
     makeWrapper "${py}/bin/python" "$out/bin/romarr" \
       --set PYTHONPATH "$out/lib:${py}/${python3.sitePackages}" \
       --set PYTHONDONTWRITEBYTECODE 1 \
       --prefix PATH : "${lib.makeBinPath [
+      igir
       libarchive
       rclone
       util-linux

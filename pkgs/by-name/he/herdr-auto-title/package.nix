@@ -5,7 +5,7 @@
 }:
 buildGoModule rec {
   pname = "herdr-auto-title";
-  version = "0.25.0";
+  version = "0.26.0";
 
   meta = with lib; {
     description = "Herdr plugin that automatically generates contextual tab titles";
@@ -18,7 +18,7 @@ buildGoModule rec {
     owner = "kryptamine";
     repo = "herdr-auto-title";
     rev = "v${version}";
-    hash = "sha256-PCvFaDeQa96C+nB40kKdWOjvvRRSV9JyR4gAmGfG560=";
+    hash = "sha256-+5kG8Vy+YwP+Dlb5UCMoIivH0W1ITohyPyvpbGd0CR0=";
   };
 
   vendorHash = "sha256-UfIpYaA2eIRl29fhi7ESEoHEsyiXmEZ4MO78T0Q6OCs=";
