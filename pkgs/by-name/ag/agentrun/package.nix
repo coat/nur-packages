@@ -9,12 +9,21 @@
   pnpmConfigHook,
   git,
   go,
+  go_1_27,
 }: let
   # package.json's engines floor (24.22.3, checked by scripts/check-node.mjs
   # and the CLI) is what nixpkgs' nodejs_24 ships.
   nodejs = nodejs_24;
   # packageManager pins pnpm 12; the lockfiles are v9.
   pnpm = pnpm_12;
+  # computerd's go.mod requires go 1.26.11 and the build runs with
+  # GOTOOLCHAIN=local, so an older default `go` (nixos-26.05 has 1.26.10)
+  # fails; fall back to go_1_27 there.
+  goFloor = "1.26.11";
+  go' =
+    if lib.versionOlder go.version goFloor
+    then go_1_27
+    else go;
 in
   stdenv.mkDerivation (finalAttrs: {
     pname = "agentrun";
@@ -47,7 +56,7 @@ in
       hash = "sha256-k8rcaq9KJkcXTAqyJ7azckNWLKhvOtY84jD0zivrsMA=";
     };
 
-    nativeBuildInputs = [nodejs pnpm pnpmConfigHook makeWrapper go];
+    nativeBuildInputs = [nodejs pnpm pnpmConfigHook makeWrapper go'];
 
     # The image build's order: console first (the server build copies its
     # dist into packages/serve/dist/console), then every workspace. The root
