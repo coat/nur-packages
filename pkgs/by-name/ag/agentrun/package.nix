@@ -1,91 +1,82 @@
 {
   lib,
-  buildNpmPackage,
+  stdenv,
   fetchFromGitHub,
-  fetchNpmDeps,
-  fetchurl,
+  fetchPnpmDeps,
   makeWrapper,
   nodejs_24,
-  nodejs-slim_24,
+  pnpm_12,
+  pnpmConfigHook,
   git,
   go,
 }: let
-  # AgentRun's engines floor is 24.22.3, Node's November 2026 security
-  # release (scripts/check-node.mjs and the CLI refuse anything older).
-  # Bump nixpkgs' Node until nixpkgs catches up; the condition drops this
-  # override by itself once it does.
-  nodeFloor = "24.22.3";
-  nodejs =
-    if lib.versionOlder nodejs-slim_24.version nodeFloor
-    then
-      nodejs_24.override {
-        nodejs-slim = nodejs-slim_24.overrideAttrs {
-          version = nodeFloor;
-          src = fetchurl {
-            url = "https://nodejs.org/dist/v${nodeFloor}/node-v${nodeFloor}.tar.xz";
-            sha256 = "48ca3aa8a9b02133356922ef4fc80200e00598c80a4ef446f7c39a459222593d";
-          };
-        };
-      }
-    else nodejs_24;
-
-  version = "0.1.0-beta.73";
-
-  src = fetchFromGitHub {
-    owner = "Parcha-ai";
-    repo = "agentrun";
-    rev = "v${version}";
-    hash = "sha256-boemv8NkgH3lvOOlE/3LzxDMmE2262gNCatUpQaoEuY=";
-  };
-
-  # The console (apps/console) is outside the npm workspaces, with its own
-  # lockfile, so it needs its own offline cache.
-  consoleDeps = fetchNpmDeps {
-    name = "agentrun-console-${version}-npm-deps";
-    src = "${src}/apps/console";
-    hash = "sha256-L9a/n8gKrurR+mxJgXoMuZp7c/j4uFyGfNQQy+r9Qwg=";
-  };
+  # package.json's engines floor (24.22.3, checked by scripts/check-node.mjs
+  # and the CLI) is what nixpkgs' nodejs_24 ships.
+  nodejs = nodejs_24;
+  # packageManager pins pnpm 12; the lockfiles are v9.
+  pnpm = pnpm_12;
 in
-  buildNpmPackage {
+  stdenv.mkDerivation (finalAttrs: {
     pname = "agentrun";
-    inherit version src nodejs;
+    version = "0.1.0-beta.77";
 
-    npmDepsHash = "sha256-B14UXXuulKrBfjPtkwoQhtU8sM9YfTH3t4VOJg5mi9I=";
+    src = fetchFromGitHub {
+      owner = "Parcha-ai";
+      repo = "agentrun";
+      rev = "v${finalAttrs.version}";
+      hash = "sha256-6jrCP521LCS8/lyB5dpMm9qaN8QXtqY/VoYvwxun4QU=";
+    };
 
-    # Upstream's image installs with `npm ci --ignore-scripts`; no package's
-    # install script is part of the supported build.
-    npmFlags = ["--ignore-scripts"];
+    # pnpm-workspace.yaml disables every dependency's install script
+    # (allowBuilds), as the image's `pnpm install --ignore-scripts` does.
+    pnpmDeps = fetchPnpmDeps {
+      inherit (finalAttrs) pname version src;
+      inherit pnpm;
+      fetcherVersion = 5;
+      hash = "sha256-X09qeyqpsdfmVQOBIxWNPRsjinafNEXaD90oIrsq3Mc=";
+    };
 
-    nativeBuildInputs = [makeWrapper go];
+    # The console (apps/console) is its own pnpm project outside the
+    # workspace, with its own lockfile, so it needs its own store.
+    consoleDeps = fetchPnpmDeps {
+      pname = "agentrun-console";
+      inherit (finalAttrs) version src;
+      inherit pnpm;
+      sourceRoot = "${finalAttrs.src.name}/apps/console";
+      fetcherVersion = 5;
+      hash = "sha256-k8rcaq9KJkcXTAqyJ7azckNWLKhvOtY84jD0zivrsMA=";
+    };
+
+    nativeBuildInputs = [nodejs pnpm pnpmConfigHook makeWrapper go];
 
     # The image build's order: console first (the server build copies its
     # dist into packages/serve/dist/console), then every workspace. The root
-    # `npm run build` then finds the console current by its input hash.
-    preBuild = ''
-      cp -r ${consoleDeps} "$TMPDIR/console-cache"
-      chmod -R u+w "$TMPDIR/console-cache"
-      pushd apps/console
-      npm ci --ignore-scripts --offline --no-audit --no-fund --cache "$TMPDIR/console-cache"
-      patchShebangs node_modules
-      npm run build
-      popd
-    '';
+    # `pnpm run build` then finds the console current by its input hash.
+    # pnpmConfigHook installed the root workspace; run it again for the
+    # console's lockfile.
+    buildPhase = ''
+      runHook preBuild
 
-    # computerd: the daemon the Docker computer provider copies into each
-    # computer (dist/computerd-linux-{amd64,arm64}). Static (CGO_ENABLED=0)
-    # and stdlib-only (no go.sum), so it builds offline. Not built: phoned
-    # (JDK + Android SDK), which only the phone provider pushes to phones.
-    postBuild = ''
+      pnpmDeps=${finalAttrs.consoleDeps} pnpmRoot=apps/console pnpmConfigHook
+      (cd apps/console && pnpm run build)
+      pnpm run build
       test -f packages/serve/dist/console/index.html
+
+      # computerd: the daemon the Docker computer provider copies into each
+      # computer (dist/computerd-linux-{amd64,arm64}). Static (CGO_ENABLED=0)
+      # and stdlib-only (no go.sum), so it builds offline. Not built: phoned
+      # (JDK + Android SDK), which only the phone provider pushes to phones.
       GOTOOLCHAIN=local GOCACHE="$TMPDIR/go-build" GOPATH="$TMPDIR/go" \
-        npm run build:daemon -w @parcha/agentrun-computer
+        pnpm --filter @parcha/agentrun-computer run build:daemon
       test -x packages/computer/dist/computerd-linux-amd64
       test -x packages/computer/dist/computerd-linux-arm64
+
+      runHook postBuild
     '';
 
     # The server runs from the workspace tree as built, dev dependencies
     # included: the pi packages it loads are the workspace's devDependencies
-    # (upstream: "Never `npm prune --omit=dev`"). Like the image, drop the
+    # (upstream: "Never `pnpm prune --prod`"). Like the image, drop the
     # coding-agent CLIs; each harness installs its pinned CLI into
     # <data>/harnesses on first use.
     installPhase = ''
@@ -113,7 +104,7 @@ in
       runHook postInstall
     '';
 
-    passthru = {inherit nodejs consoleDeps;};
+    passthru = {inherit nodejs;};
 
     meta = {
       description = "Control plane, durable execution and learning loop around agent harnesses (Claude Code, Codex, OpenCode, pi)";
@@ -122,4 +113,4 @@ in
       mainProgram = "agentrun";
       platforms = lib.platforms.linux ++ lib.platforms.darwin;
     };
-  }
+  })

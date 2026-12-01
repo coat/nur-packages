@@ -14,20 +14,20 @@
 }:
 stdenv.mkDerivation rec {
   pname = "romarr";
-  version = "1.16.1";
+  version = "1.19.0";
 
   src = fetchFromGitHub {
     owner = "BlizzHacker";
     repo = "romarr";
     rev = "v${version}";
-    hash = "sha256-XKbbSSR4Ti5wNL3N1CkLF1z36zwPsgYDYyZ7vehOEQ8=";
+    hash = "sha256-97ffwcj3sH6nZSnlf8367ulH/HWWbHOEcvk7uB4da1c=";
   };
 
   nativeBuildInputs = [makeWrapper];
 
   installPhase = let
     # requests is ROMarr's one hard dependency (stdlib otherwise; playwright,
-    # cryptography, rom_hub and pyseccomp are all optional lazy imports). The
+    # cryptography, rom_hub, pyseccomp and discord are all optional lazy imports). The
     # buildEnv from `withPackages` symlinks requests and its transitive deps
     # into a single site-packages tree.
     py = python3.withPackages (ps: [ps.requests]);
