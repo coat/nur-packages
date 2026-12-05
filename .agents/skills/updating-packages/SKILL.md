@@ -1,6 +1,6 @@
 ---
 name: updating-packages
-description: "Checks the packages in pkgs/by-name/ for upstream updates, bumps them, verifies they build, and audits whether each packaging workaround is still needed. Use when the user asks to update, bump, or check custom packages (including herdr plugins), asks whether a package patch/workaround is still necessary, or after the herdr flake input moves."
+description: "Checks the packages in pkgs/by-name/ for upstream updates, bumps them, verifies they build, and audits whether each packaging workaround is still needed. Use when the user asks to update, bump, or check custom packages (including herdr plugins), asks whether a package patch/workaround is still necessary, or after nixpkgs' herdr version changes."
 ---
 
 # Updating custom packages
@@ -13,8 +13,9 @@ source. Run this for every package under `pkgs/by-name/` unless the user
 names some.
 
 The packages are consumed by `~/projects/nix-config` (github:coat/nix-config)
-through `overlays.default`; that repo is where the herdr flake input, the
-consumers (`users/features/herdr.nix`, `modules/*.nix`) and the hosts live.
+through `overlays.default`; that repo is where the nixpkgs input (which
+provides herdr), the consumers (`users/features/herdr.nix`, `modules/*.nix`)
+and the hosts live.
 Commands below run in this repo unless they say nix-config.
 
 Package-specific facts live in two places, and both are part of this
@@ -24,8 +25,8 @@ procedure:
   should say which upstream fact it depends on. If you add or re-derive one,
   write that comment too.
 - **`references/herdr-plugins.md`** for `pkgs/by-name/he/herdr-*`. Read it
-  before touching any herdr plugin, or when nix-config's `herdr` flake input
-  moved. Those plugins are coupled to herdr's plugin loader and to
+  before touching any herdr plugin, or when the herdr version nix-config
+  builds changed. Those plugins are coupled to herdr's plugin loader and to
   nix-config's `users/features/herdr.nix`, not just to their own upstream.
 
 ## 1. Inventory
@@ -190,4 +191,4 @@ herdr restart).
 
 - `default.nix`: discovers every `pkgs/by-name/<xx>/<pkg>/package.nix` (what `nix build .#<pkg>` resolves).
 - `pkgs/by-name/<xx>/<pkg>/package.nix`: the derivation, and the comments explaining its workarounds.
-- `references/herdr-plugins.md`: herdr plugin couplings and herdr-input checks.
+- `references/herdr-plugins.md`: herdr plugin couplings and herdr-version checks.

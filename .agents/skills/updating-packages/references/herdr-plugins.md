@@ -4,25 +4,27 @@ Herdr-specific additions to the `updating-packages` procedure for
 `pkgs/by-name/he/herdr-*`. These plugins are packaged by hand rather than via
 `herdr plugin install`, so beyond their own upstream they are coupled to
 herdr's plugin loader and to the consumer, nix-config's
-`users/features/herdr.nix`. The herdr flake input is nix-config's too.
+`users/features/herdr.nix`. herdr itself is nixpkgs' `herdr`, through
+nix-config's `nixpkgs` input.
 
-## Inventory: the herdr input
+## Inventory: the herdr version
 
-Plugin-loading semantics live in the herdr flake input. Record it alongside
-the plugin versions:
+Plugin-loading semantics live in herdr. Record the version nix-config builds
+alongside the plugin versions:
 
 ```sh
-jq -r '.nodes.herdr.locked | "\(.rev[0:12]) \(.lastModified | todate)"' ~/projects/nix-config/flake.lock
-git log -1 --format=%cd -- pkgs/by-name/he/herdr-*
+cd ~/projects/nix-config
+nix eval --raw .#nixosConfigurations.joshua.pkgs.herdr.version
+git -C ~/projects/nur-packages log -1 --format=%cd -- 'pkgs/by-name/he/herdr-*'
 ```
 
-If it moved since the last plugin bump (or in an uncommitted nix-config `flake.lock`),
-run the **herdr input** checks below even when no plugin is behind. Review
+If it changed since the last plugin bump (or in an uncommitted nix-config `flake.lock`),
+run the **herdr version** checks below even when no plugin is behind. Review
 its diff the same way as a plugin's:
 
 ```sh
-gh api repos/herdrdev/herdr/compare/<old>...<new> --jq '.files[].filename' \
-  | grep -E 'plugin|integration/assets'
+gh api repos/herdrdev/herdr/compare/v<old>...v<new> --jq '.files[].filename' \
+  | grep -E 'plugin|integration/assets|skills/'
 ```
 
 ## Diff review: the manifest
@@ -74,11 +76,11 @@ interpreters or tools that need pinning the same way the existing ones are.
 The version is `<manifest version>-unstable-<date>`; if the manifest's
 `version` field changed, update the leading part too.
 
-## Herdr input: nix-config's users/features/herdr.nix
+## Herdr version: nix-config's users/features/herdr.nix
 
-Not a plugin, but the same class of coupling, and a `flake.lock` bump of
-`herdr` can invalidate it. When the herdr input moved, check in the
-`inputs.herdr` source:
+Not a plugin, but the same class of coupling, and a nixpkgs bump that moves
+`herdr` can invalidate it. When the herdr version changed, check in
+`pkgs.herdr.src` and the built `pkgs.herdr`:
 
 - `plugins.json` fields (registry still needs only `plugin_id name version
   manifest_path plugin_root enabled`).
@@ -86,7 +88,11 @@ Not a plugin, but the same class of coupling, and a `flake.lock` bump of
 - `src/integration/assets/claude/herdr-agent-state.sh` still has the exact
   `command -v python3` and `python3 - <<'PY'` strings the `substitute` targets
   (a mismatch fails the eval, which is the point, but then re-derive).
-- The opencode asset filenames.
+- The opencode asset filenames, and that `OPENCODE_INTEGRATION_VERSION` in
+  `src/integration/mod.rs` still matches the one hardcoded in herdr.nix's
+  generated `tui.js`.
+- The package still ships `share/herdr/integrations` and
+  `share/skills/herdr/herdr`, which herdr.nix links.
 
 ## Build and inspect
 
