@@ -8,6 +8,10 @@
   pnpm_12,
   pnpmConfigHook,
   git,
+  bash,
+  coreutils,
+  gnutar,
+  gzip,
   go,
   go_1_27,
 }: let
@@ -24,16 +28,17 @@
     if lib.versionOlder go.version goFloor
     then go_1_27
     else go;
+  runtimePath = lib.makeBinPath [nodejs git bash coreutils gnutar gzip];
 in
   stdenv.mkDerivation (finalAttrs: {
     pname = "agentrun";
-    version = "0.1.0-beta.170";
+    version = "0.1.0-beta.332";
 
     src = fetchFromGitHub {
       owner = "Parcha-ai";
       repo = "agentrun";
       rev = "v${finalAttrs.version}";
-      hash = "sha256-tAb+1jtdCHf9IItJFrn6CXSwPUHFLAZSocuunc6kRAs=";
+      hash = "sha256-YrMPbIMYnKpFIvZ4EnaoaNVjT89hM9LDrzqcm3/NCec=";
     };
 
     # pnpm-workspace.yaml disables every dependency's install script
@@ -42,7 +47,7 @@ in
       inherit (finalAttrs) pname version src;
       inherit pnpm;
       fetcherVersion = 5;
-      hash = "sha256-tLMOoQgCBkMxEEuyry6eLFEq/N+zsBkzI2z8powfYqE=";
+      hash = "sha256-a8/srtqk3UJF9z4qcp1XNmWPq8FG00oSTR/8y4kd1JA=";
     };
 
     # The console (apps/console) is its own pnpm project outside the
@@ -88,6 +93,10 @@ in
     # (upstream: "Never `pnpm prune --prod`"). Like the image, drop the
     # coding-agent CLIs; each harness installs its pinned CLI into
     # <data>/harnesses on first use.
+    #
+    # Terminal panes load @lydell/node-pty's prebuilt pty.node (a platform
+    # package, no install script). Its RPATH lacks libstdc++, which resolves
+    # because node itself already links it, so it needs no patchelf.
     installPhase = ''
       runHook preInstall
 
@@ -103,12 +112,16 @@ in
       # The launcher hands secrets to the server over a pipe; it needs a
       # `node` on PATH, and harness installs need `npm` (Node's execPath is
       # nodejs-slim, which has none beside it). git is for agents' learning
-      # folders and PR checkouts.
+      # folders and PR checkouts. A Codex pane fetches its pinned Codex on the
+      # runner with `bash -c` (uname, mkdir, npm pack, tar -xzf;
+      # runner/codex-attach.ts::runnerCodex), and `agentrun codex` unpacks it
+      # with `tar` (lib/codex-pin.mjs); a systemd unit's PATH has none of bash,
+      # tar or gzip.
       makeWrapper "$out/lib/agentrun/packages/serve/launcher/agentrun-serve" "$out/bin/agentrun-serve" \
-        --prefix PATH : ${lib.makeBinPath [nodejs git]}
+        --prefix PATH : ${runtimePath}
       makeWrapper ${lib.getExe' nodejs "node"} "$out/bin/agentrun" \
         --add-flags "$out/lib/agentrun/packages/agentrun/bin/agentrun.mjs" \
-        --prefix PATH : ${lib.makeBinPath [nodejs git]}
+        --prefix PATH : ${runtimePath}
 
       runHook postInstall
     '';

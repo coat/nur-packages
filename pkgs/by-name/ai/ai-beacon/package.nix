@@ -9,10 +9,10 @@
   #   gh api repos/manusa/ai-beacon/releases --jq '.[].assets[] | .name+" "+.digest'
   # and `ai-beacon version` on the new binary.
   hashes = {
-    x86_64-linux = "sha256-dhnCqC9QOalib8w57x/ynKk2sUGbveHljV9R4ah/DQ4=";
-    aarch64-linux = "sha256-6PpYiwAxPODISG4seAU+FZIYAL9K/SURc1lOpYrNw6Y=";
-    x86_64-darwin = "sha256-glSK/qhNeIjA2B+wWTDVF8TQhAvJxOKFh9yE1vjUiDs=";
-    aarch64-darwin = "sha256-h6s7JBLP360rEBCCoYI1jz9quEiKHfzqy3L6rVRbVnE=";
+    x86_64-linux = "sha256-ZJxOfTL1hSGtmuw88gaIC6aYIft08xW6NkvYec4ks0s=";
+    aarch64-linux = "sha256-skNWE/eA4ELMwTCQC6EP0ENKFQr5ATsNGUga6iS7X/0=";
+    x86_64-darwin = "sha256-d0TMbGGTWzs2UFGIbx5CNGqiHPi6YjGKyUyfsYz+Hog=";
+    aarch64-darwin = "sha256-Q2QXag8YMOcLZi9xniBkdlOgbYntn7uqAHEQwSXOxh8=";
   };
   platform = stdenvNoCC.hostPlatform;
   goos = platform.parsed.kernel.name;
@@ -23,7 +23,7 @@
 in
   stdenvNoCC.mkDerivation {
     pname = "ai-beacon";
-    version = "0.0.0-snapshot.20261203165311";
+    version = "0.0.0-snapshot.20261204163312";
 
     src = fetchurl {
       url = "https://github.com/manusa/ai-beacon/releases/download/snapshot/ai-beacon-${goos}-${goarch}";

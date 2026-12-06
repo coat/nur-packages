@@ -8,19 +8,20 @@
   rclone,
   util-linux,
   unar,
+  _7zz,
   _7zz-rar,
   igir,
   withUnfreeRar ? false,
 }:
 stdenv.mkDerivation rec {
   pname = "romarr";
-  version = "1.21.2";
+  version = "1.21.5";
 
   src = fetchFromGitHub {
     owner = "BlizzHacker";
     repo = "romarr";
     rev = "v${version}";
-    hash = "sha256-zAXA89AWGOveoEGODP4sAFrl/CBmQ0Kd0wJ6D1HCBi0=";
+    hash = "sha256-QiCIOqqUVezZsEIOTucaE9qQ2OcwICpkuXzznsOiHpc=";
   };
 
   nativeBuildInputs = [makeWrapper];
@@ -49,6 +50,12 @@ stdenv.mkDerivation rec {
     # the official 7-Zip build the upstream Dockerfile installs. unar (LGPL)
     # is what upstream's browser image ships.
     #
+    # romarr/nested_zip.py and audit_archive.py read ZIP members with codecs
+    # bsdtar lacks (Deflate64) through any 7-Zip, `library.seven_zip_path`,
+    # RAR support not needed; the browser image ships Debian's RAR-less 7zip
+    # for that. So the free variant ships plain `_7zz` next to unar, which
+    # rar_tools skips because `7zz i` lists no RAR decoders.
+    #
     # Cloud storage (romarr/cloud_rclone.py) runs `rclone` from
     # $ROMARR_RCLONE or PATH, under `setpriv --pdeathsig TERM` (util-linux)
     # when that is on PATH, as the upstream Dockerfile installs both. Mounting
@@ -61,17 +68,18 @@ stdenv.mkDerivation rec {
     makeWrapper "${py}/bin/python" "$out/bin/romarr" \
       --set PYTHONPATH "$out/lib:${py}/${python3.sitePackages}" \
       --set PYTHONDONTWRITEBYTECODE 1 \
-      --prefix PATH : "${lib.makeBinPath [
-      igir
-      libarchive
-      rclone
-      util-linux
-      (
-        if withUnfreeRar
-        then _7zz-rar
-        else unar
-      )
-    ]}" \
+      --prefix PATH : "${lib.makeBinPath ([
+        igir
+        libarchive
+        rclone
+        util-linux
+        (
+          if withUnfreeRar
+          then _7zz-rar
+          else unar
+        )
+      ]
+      ++ lib.optional (!withUnfreeRar) _7zz)}" \
       --add-flags "-m romarr"
     runHook postInstall
   '';
