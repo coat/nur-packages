@@ -11,17 +11,18 @@
   _7zz,
   _7zz-rar,
   igir,
+  innoextract,
   withUnfreeRar ? false,
 }:
 stdenv.mkDerivation rec {
   pname = "romarr";
-  version = "1.24.5";
+  version = "1.30.0";
 
   src = fetchFromGitHub {
     owner = "BlizzHacker";
     repo = "romarr";
     rev = "v${version}";
-    hash = "sha256-1NT8m+ve7nOW+zu4NoAbD4EJxh4AIldjpCDAEgPIJVY=";
+    hash = "sha256-NWeid9H00N4sdj3C5LfNtgdizk0SQGFE9oyO9vnCqmc=";
   };
 
   nativeBuildInputs = [makeWrapper];
@@ -65,11 +66,17 @@ stdenv.mkDerivation rec {
     # romarr/hub.py::igir_status runs `igir` from PATH (1G1R library
     # verification); both upstream images bundle Igir at the version pinned
     # in docker/igir/package.json (IGIR_VERSION in hub.py).
+    #
+    # romarr/repack_unpack.py::innoextract_path runs `innoextract` from PATH
+    # to unpack Inno Setup PC repacks (`unpack_pc_repacks`); both upstream
+    # images install it. Its optional `bwrap` sandbox is in neither image,
+    # so that one comes from the system PATH.
     makeWrapper "${py}/bin/python" "$out/bin/romarr" \
       --set PYTHONPATH "$out/lib:${py}/${python3.sitePackages}" \
       --set PYTHONDONTWRITEBYTECODE 1 \
       --prefix PATH : "${lib.makeBinPath ([
         igir
+        innoextract
         libarchive
         rclone
         util-linux

@@ -32,13 +32,13 @@
 in
   stdenv.mkDerivation (finalAttrs: {
     pname = "agentrun";
-    version = "0.1.0-beta.699";
+    version = "0.1.0-beta.773";
 
     src = fetchFromGitHub {
       owner = "Parcha-ai";
       repo = "agentrun";
       rev = "v${finalAttrs.version}";
-      hash = "sha256-KFgAZgT0bZnuSwuBA07DZVHd9VnF4XCg8EdwTtL0CY8=";
+      hash = "sha256-PTFiFxRf5d0ctlxq1qT7ng6n9ZCHaqa/AgS7aZD99E0=";
     };
 
     # pnpm-workspace.yaml disables every dependency's install script
@@ -47,7 +47,7 @@ in
       inherit (finalAttrs) pname version src;
       inherit pnpm;
       fetcherVersion = 5;
-      hash = "sha256-+uz0nEZ098rmEp4HUjSW/p2dC0D9KZsLNdyPebzT9MU=";
+      hash = "sha256-4gTBvuq1PLAkHlhwDpO6F6NZOzr+n0ReAoMGT0INsoc=";
     };
 
     # The console (apps/console) is its own pnpm project outside the
@@ -58,7 +58,7 @@ in
       inherit pnpm;
       sourceRoot = "${finalAttrs.src.name}/apps/console";
       fetcherVersion = 5;
-      hash = "sha256-k8rcaq9KJkcXTAqyJ7azckNWLKhvOtY84jD0zivrsMA=";
+      hash = "sha256-MJ8P+AK8KnC+cXyAVeoQcL79/APmZd9aZ0WbxmLUcxU=";
     };
 
     nativeBuildInputs = [nodejs pnpm pnpmConfigHook makeWrapper go'];
