@@ -15,13 +15,13 @@
 }:
 stdenv.mkDerivation rec {
   pname = "romarr";
-  version = "1.21.5";
+  version = "1.24.5";
 
   src = fetchFromGitHub {
     owner = "BlizzHacker";
     repo = "romarr";
     rev = "v${version}";
-    hash = "sha256-QiCIOqqUVezZsEIOTucaE9qQ2OcwICpkuXzznsOiHpc=";
+    hash = "sha256-1NT8m+ve7nOW+zu4NoAbD4EJxh4AIldjpCDAEgPIJVY=";
   };
 
   nativeBuildInputs = [makeWrapper];
