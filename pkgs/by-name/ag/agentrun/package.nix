@@ -32,13 +32,13 @@
 in
   stdenv.mkDerivation (finalAttrs: {
     pname = "agentrun";
-    version = "0.1.0-beta.773";
+    version = "0.1.0-beta.963";
 
     src = fetchFromGitHub {
       owner = "Parcha-ai";
       repo = "agentrun";
       rev = "v${finalAttrs.version}";
-      hash = "sha256-PTFiFxRf5d0ctlxq1qT7ng6n9ZCHaqa/AgS7aZD99E0=";
+      hash = "sha256-/3Gg3gHdDBVDZLPkCR5EalOfjKJEuAab/a9NMymLVuw=";
     };
 
     # pnpm-workspace.yaml disables every dependency's install script
@@ -47,7 +47,7 @@ in
       inherit (finalAttrs) pname version src;
       inherit pnpm;
       fetcherVersion = 5;
-      hash = "sha256-4gTBvuq1PLAkHlhwDpO6F6NZOzr+n0ReAoMGT0INsoc=";
+      hash = "sha256-v3n/M064Z6gnfmZfqXGiBvr0cgXnzOl9R8HRPhwkbe8=";
     };
 
     # The console (apps/console) is its own pnpm project outside the

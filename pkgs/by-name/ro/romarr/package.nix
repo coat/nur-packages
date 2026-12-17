@@ -16,23 +16,28 @@
 }:
 stdenv.mkDerivation rec {
   pname = "romarr";
-  version = "1.30.0";
+  version = "1.30.1";
 
   src = fetchFromGitHub {
     owner = "BlizzHacker";
     repo = "romarr";
     rev = "v${version}";
-    hash = "sha256-NWeid9H00N4sdj3C5LfNtgdizk0SQGFE9oyO9vnCqmc=";
+    hash = "sha256-Qlsr237NlWBwOIOHk/DNTpk+HYlRg2T1j3vZaB+LOk8=";
   };
 
   nativeBuildInputs = [makeWrapper];
 
   installPhase = let
     # requests is ROMarr's one hard dependency (stdlib otherwise; playwright,
-    # cryptography, rom_hub, pyseccomp and discord are all optional lazy imports). The
+    # rom_hub, pyseccomp and discord are all optional lazy imports). The
     # buildEnv from `withPackages` symlinks requests and its transitive deps
     # into a single site-packages tree.
-    py = python3.withPackages (ps: [ps.requests]);
+    #
+    # cryptography is a lazy import too, but romarr/oidc.py refuses
+    # RS256/ES256 id_tokens without it (no TLS-channel fallback), so OIDC
+    # sign-in with most IdPs needs it; both upstream images install it
+    # (locks/oidc-runtime.txt).
+    py = python3.withPackages (ps: [ps.requests ps.cryptography]);
   in ''
     runHook preInstall
     mkdir -p "$out/lib"
