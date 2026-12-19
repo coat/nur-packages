@@ -1,4 +1,6 @@
-{pkgs ? import <nixpkgs> {}}: let
+{
+  pkgs ? import <nixpkgs> {},
+}: let
   byName = ./pkgs/by-name;
   shard = s:
     builtins.mapAttrs (name: _: pkgs.callPackage (byName + "/${s}/${name}/package.nix") {})
