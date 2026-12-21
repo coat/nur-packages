@@ -1,0 +1,247 @@
+From 9c9745ec6339598cb22bb2e28b04e3344aa5bae6 Mon Sep 17 00:00:00 2001
+From: Kent Smith <kentsmith@gmail.com>
+Date: Sun, 20 Dec 2026 12:42:15 -0800
+Subject: [PATCH] Add a flyctl backend with custom container images
+
+`"cli": "fly"` drives Sprites through `fly sprites`, which works for both
+Sprites 1 and Sprites 2 organizations; the standalone Sprite CLI does not
+work with Sprites 2. With it, `image`, `init` and `imageAuthFromDocker`
+are passed to `fly sprites create`, so new Sprites can start from a
+custom image.
+
+flyctl takes -o/-s after its subcommand and before `--`, needs --yes for
+restore and destroy, lists sessions with `sessions list --json` (a bare
+array), and reports checkpoint IDs as JSON. Remote commands without input
+pass --no-stdin so flyctl can reattach after a dropped connection.
+
+Entries saved without `cli` keep using the Sprite CLI unchanged.
+---
+ README.md          | 14 +++++++++++
+ src/action.mjs     |  4 ++--
+ src/confirm.mjs    |  4 ++--
+ src/core.mjs       | 59 +++++++++++++++++++++++++++++++++++++++-------
+ test/core.test.mjs | 37 ++++++++++++++++++++++++++++-
+ 5 files changed, 105 insertions(+), 13 deletions(-)
+
+diff --git a/README.md b/README.md
+index 388e584..3294f73 100644
+--- a/README.md
++++ b/README.md
+@@ -37,6 +37,20 @@ For another agent, or to pass arguments, supply an argv array:
+ 
+ `agent` sets the `HERDR_AGENT` detection hint; use a kind Herdr recognizes. `command` runs in the remote workspace, without local shell expansion. `namePrefix` defaults to `herdr-`; set it to `ci-` for credentials restricted to `ci-*` names. It must be 2–20 lowercase letters, digits or hyphens, start with a letter, and end with a hyphen. `spriteBin` optionally selects an absolute Sprite CLI path. The organization and command are saved per mapping, so later config changes do not retarget existing Sprites.
+ 
++### flyctl and custom images
++
++Set `"cli": "fly"` to drive Sprites through `fly sprites` (flyctl 0.5.34 or later), which works for Sprites 1 and Sprites 2 organizations and uses your `fly auth login` session or `SPRITE_TOKEN`. `spriteBin` then defaults to `fly`. Sprites 2 organizations can create each new Sprite from your own container image:
++
++```json
++{
++  "org": "your-sprites-organization",
++  "cli": "fly",
++  "image": "ghcr.io/acme/agent-env:1.4"
++}
++```
++
++`image` needs an explicit tag other than `latest`, or a digest, and a `linux/amd64` variant. `init` (`auto`, `systemd` or `none`) and `"imageAuthFromDocker": true` (registry credentials for a private image from `~/.docker/config.json`) are passed to `fly sprites create`. Setup runs as the image's default user and stores its files under `/home/sprite`, so the image needs that user's home at `/home/sprite`, plus `sh`, `node`, `git` and the agent CLI on a login shell's `PATH`. `cli` and the image settings are saved per mapping like the organization.
++
+ Invoke from a Git worktree in Herdr. For a new project, run `git init` first; no commit is required. If the focused folder is not a Git repository, the plugin shows a Herdr notification with the next step and records the folder and initialization command in its action error:
+ 
+ ```sh
+diff --git a/src/action.mjs b/src/action.mjs
+index 0a825b5..d71cc79 100644
+--- a/src/action.mjs
++++ b/src/action.mjs
+@@ -3,7 +3,7 @@ import path from 'node:path';
+ import { realpathSync } from 'node:fs';
+ import { randomBytes } from 'node:crypto';
+ import { git } from './workspace.mjs';
+-import { config, run, save, load, withLock, bridgeCommand, pullChanges, stop, sessions, checkpoint, ensureStopped, quote } from './core.mjs';
++import { config, run, save, load, withLock, bridgeCommand, pullChanges, stop, sessions, checkpoint, ensureStopped, quote, listSprites } from './core.mjs';
+ 
+ export function action(env = process.env) {
+   const stateDir = env.HERDR_PLUGIN_STATE_DIR;
+@@ -35,7 +35,7 @@ export function action(env = process.env) {
+     }
+     const relative = path.relative(localRoot, cwd);
+     if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error('Pane is outside its Git worktree.');
+-    run(cfg.spriteBin, ['list', '-o', cfg.org]); // Authenticate before creating a pane.
++    listSprites(cfg); // Authenticate before creating a pane.
+     const split = JSON.parse(hr(['pane', 'split', pane, '--direction', 'right', '--ratio', '0.5', '--cwd', cwd, '--focus']));
+     const target = split?.result?.pane?.pane_id;
+     if (!target) throw new Error('Herdr did not return a split pane ID.');
+diff --git a/src/confirm.mjs b/src/confirm.mjs
+index e21577b..3e37309 100644
+--- a/src/confirm.mjs
++++ b/src/confirm.mjs
+@@ -2,7 +2,7 @@
+ import fs from 'node:fs';
+ import path from 'node:path';
+ import readline from 'node:readline/promises';
+-import { load, save, withLock, sprite, ensureStopped, checkpoint, entryFile, destroy } from './core.mjs';
++import { load, save, withLock, ensureStopped, checkpoint, entryFile, destroy, restore } from './core.mjs';
+ const dir = process.env.HERDR_PLUGIN_STATE_DIR;
+ const pane = process.env.HERDR_SPRITES_TARGET;
+ const operation = process.env.HERDR_SPRITES_OPERATION;
+@@ -26,7 +26,7 @@ try {
+       ensureStopped(current);
+       current.recoveryCheckpoint = checkpoint(current, 'Herdr safety checkpoint before restore');
+       save(dir, current);
+-      sprite(current, ['restore', current.checkpoint]);
++      restore(current, current.checkpoint);
+       current.phase = 'restored';
+     }
+     save(dir, current);
+diff --git a/src/core.mjs b/src/core.mjs
+index edcaa84..d2503d5 100644
+--- a/src/core.mjs
++++ b/src/core.mjs
+@@ -59,15 +59,46 @@ export function config(configDir, agentOverride) {
+   const namePrefix = value.namePrefix ?? 'herdr-';
+   if (typeof namePrefix !== 'string' || namePrefix.length > 20 || !/^[a-z][a-z0-9-]*-$/.test(namePrefix))
+     throw new Error('Configure namePrefix as lowercase letters, digits and hyphens, starting with a letter and ending with a hyphen (2–20 characters).');
+-  return { org: value.org, agent, command, namePrefix, maxTransferMiB, auth, spriteBin: value.spriteBin ?? 'sprite' };
++  const cli = value.cli ?? 'sprite';
++  if (!['sprite', 'fly'].includes(cli)) throw new Error('Configure cli as sprite or fly.');
++  const optional = (key, valid, message) => {
++    if (value[key] === undefined) return undefined;
++    if (cli !== 'fly') throw new Error(`${key} needs "cli": "fly".`);
++    if (!valid(value[key])) throw new Error(message);
++    return value[key];
++  };
++  const image = optional('image', v => typeof v === 'string' && /^[a-z0-9][^\s]*$/i.test(v) && v.length <= 512,
++    'Configure image as a container image reference with an explicit tag or digest.');
++  const init = optional('init', v => ['auto', 'systemd', 'none'].includes(v), 'Configure init as auto, systemd or none.');
++  const imageAuthFromDocker = optional('imageAuthFromDocker', v => typeof v === 'boolean', 'Configure imageAuthFromDocker as true or false.');
++  if ((init !== undefined || imageAuthFromDocker) && image === undefined) throw new Error('init and imageAuthFromDocker need an image.');
++  const settings = { org: value.org, agent, command, namePrefix, maxTransferMiB, auth, cli, spriteBin: value.spriteBin ?? cli };
++  return Object.assign(settings, image !== undefined && { image }, init !== undefined && { init }, imageAuthFromDocker && { imageAuthFromDocker });
++}
++// Entries saved before `cli` existed used the Sprite CLI.
++const fly = entry => entry.cli === 'fly';
++// flyctl takes the scope flags after its subcommand and before `--`.
++export function cliArgs(entry, args, scope = ['-o', entry.org, '-s', entry.name]) {
++  if (!fly(entry)) return [...scope, ...args];
++  const end = args.includes('--') ? args.indexOf('--') : args.length;
++  return ['sprites', ...args.slice(0, end), ...scope, ...args.slice(end)];
++}
++export function sprite(entry, args, options) { return run(entry.spriteBin, cliArgs(entry, args), options); }
++export function listSprites(cfg) {
++  return run(cfg.spriteBin, fly(cfg) ? cliArgs(cfg, ['list', '-q'], ['-o', cfg.org]) : ['list', '-o', cfg.org]);
+ }
+-export function sprite(entry, args, options) { return run(entry.spriteBin, ['-o', entry.org, '-s', entry.name, ...args], options); }
+ export function upload(entry, local, dest) {
+   return remote(entry, ['sh', '-c', `umask 077; cat > ${quote(dest)}`], { input: fs.readFileSync(local) });
+ }
+-export function remote(entry, args, options) { return sprite(entry, ['exec', '--no-port-forward', '--', ...args], options); }
++export function remote(entry, args, options) {
++  // flyctl forwards stdin only when asked or piped; --no-stdin also lets it reattach after a dropped connection.
++  const stdin = fly(entry) ? [options?.input === undefined ? '--no-stdin' : '--stdin'] : [];
++  return sprite(entry, ['exec', '--no-port-forward', ...stdin, '--', ...args], options);
++}
+ export function sessions(entry) {
+-  const result = JSON.parse(sprite(entry, ['api', `/v1/sprites/${entry.name}/exec`, '--', '-fsS', '--max-time', '30']));
++  const result = fly(entry)
++    ? { sessions: JSON.parse(sprite(entry, ['sessions', 'list', '--json'])) }
++    : JSON.parse(sprite(entry, ['api', `/v1/sprites/${entry.name}/exec`, '--', '-fsS', '--max-time', '30']));
+   if (!Array.isArray(result.sessions)) throw new Error('Invalid Sprite sessions response');
+   // One dedicated Sprite per pane. Agents can change cwd/exec their process.
+   return result.sessions.filter(session => session.tty === true);
+@@ -76,6 +107,11 @@ export function ensureStopped(entry) {
+   if (sessions(entry).length) throw new Error('The mapped agent is still running. Stop it before this action.');
+ }
+ export function checkpoint(entry, comment = 'Herdr before agent run') {
++  if (fly(entry)) {
++    const id = JSON.parse(sprite(entry, ['checkpoint', 'create', '--comment', comment, '--json'])).checkpoint;
++    if (typeof id !== 'string' || !/^v\d+$/.test(id)) throw new Error('Checkpoint command returned no version ID; refusing to continue.');
++    return id;
++  }
+   const output = sprite(entry, ['checkpoint', 'create', '--comment', comment]).replace(/\x1b\[[0-9;]*m/g, '');
+   const id = output.match(/Checkpoint\s+(v\d+)\s+created/i)?.[1] ?? output.match(/sprite restore\s+(v\d+)/)?.[1];
+   if (!id) throw new Error('Checkpoint command returned no version ID; refusing to continue.');
+@@ -90,7 +126,11 @@ export function prepare(stateDir, entry, progress = () => {}) {
+   atomic(path.join(dir, 'baseline.json'), baseline);
+   entry.phase = 'creating'; save(stateDir, entry);
+   // Save the intended name before creating: interrupted requests remain recoverable.
+-  sprite(entry, ['create', entry.name, '--skip-console']);
++  if (fly(entry)) {
++    const image = entry.image ? ['--image', entry.image, ...(entry.init ? ['--init', entry.init] : []), ...(entry.imageAuthFromDocker ? ['--image-auth-from-docker'] : [])] : [];
++    // The first pull of an image can take several minutes.
++    run(entry.spriteBin, cliArgs(entry, ['create', entry.name, '--skip-console', ...image], ['-o', entry.org]), { timeout: 1200000 });
++  } else sprite(entry, ['create', entry.name, '--skip-console']);
+   entry.created = true; entry.phase = 'uploading'; save(stateDir, entry);
+   progress('Uploading workspace…');
+   remote(entry, ['mkdir', '-p', entry.remoteBase]);
+@@ -155,11 +195,14 @@ export function bridgeCommand(stateDir, pane, agent, mode = 'connect') {
+   return `HERDR_AGENT=${quote(agent)} ${[process.execPath, path.join(ROOT, 'src', 'bridge.mjs'), mode, stateDir, pane].map(quote).join(' ')}`;
+ }
+ 
++export function restore(entry, version) { sprite(entry, ['restore', version, ...(fly(entry) ? ['--yes'] : [])]); }
+ export function destroy(entry) {
+-  try { sprite(entry, ['destroy', entry.name, '--force']); }
+-  catch (error) {
++  try {
++    if (fly(entry)) run(entry.spriteBin, cliArgs(entry, ['destroy', entry.name, '--yes'], ['-o', entry.org]));
++    else sprite(entry, ['destroy', entry.name, '--force']);
++  } catch (error) {
+     // Reconcile a lost deletion response. An authenticated list must prove absence.
+-    const names = run(entry.spriteBin, ['list', '-o', entry.org]).split(/\r?\n/).map(line => line.trim());
++    const names = listSprites(entry).split(/\r?\n/).map(line => line.trim());
+     if (names.includes(entry.name)) throw error;
+   }
+ }
+diff --git a/test/core.test.mjs b/test/core.test.mjs
+index 5a98984..1a25879 100644
+--- a/test/core.test.mjs
++++ b/test/core.test.mjs
+@@ -4,7 +4,7 @@ import fs from 'node:fs';
+ import os from 'node:os';
+ import path from 'node:path';
+ import { spawnSync } from 'node:child_process';
+-import { config, quote, load, save, withLock, checkpoint, sessions, stop, entryFile, bridgeCommand } from '../src/core.mjs';
++import { config, quote, load, save, withLock, checkpoint, sessions, stop, entryFile, bridgeCommand, remote, restore, destroy, listSprites } from '../src/core.mjs';
+ function fixture(t) {
+   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-core-'));
+   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+@@ -83,3 +83,38 @@ test('transfer limit defaults to 64 MiB and accepts bounded integer overrides',
+     write(value); assert.throws(() => config(dir), /maxTransferMiB/);
+   }
+ });
++
++test('fly CLI and image settings validate and default the binary', t => {
++  const { dir } = fixture(t);
++  const write = value => fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ org: 'org', ...value }));
++  write({}); assert.equal(config(dir).cli, 'sprite'); assert.equal(config(dir).spriteBin, 'sprite');
++  write({ cli: 'fly' }); assert.equal(config(dir).spriteBin, 'fly'); assert.equal('image' in config(dir), false);
++  write({ cli: 'fly', image: 'ghcr.io/acme/env:1.2', init: 'systemd', imageAuthFromDocker: true });
++  assert.deepEqual([config(dir).image, config(dir).init, config(dir).imageAuthFromDocker], ['ghcr.io/acme/env:1.2', 'systemd', true]);
++  write({ cli: 'docker' }); assert.throws(() => config(dir), /cli/);
++  write({ image: 'ghcr.io/acme/env:1.2' }); assert.throws(() => config(dir), /cli/);
++  for (const image of ['', '-x', 'a b', 42]) { write({ cli: 'fly', image }); assert.throws(() => config(dir), /image/); }
++  write({ cli: 'fly', image: 'a:1', init: 'openrc' }); assert.throws(() => config(dir), /init/);
++  write({ cli: 'fly', init: 'auto' }); assert.throws(() => config(dir), /need an image/);
++});
++test('fly CLI receives scope flags after the subcommand and before the remote command', t => {
++  const { dir, entry: base, respond } = fixture(t);
++  const entry = { ...base, cli: 'fly' };
++  const calls = () => fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n').map(JSON.parse);
++  remote(entry, ['ls', '-o', 'x']);
++  remote(entry, ['cat'], { input: 'data' });
++  respond(JSON.stringify({ sprite: entry.name, checkpoint: 'v7' })); assert.equal(checkpoint(entry), 'v7');
++  respond(JSON.stringify([{ id: 'a', tty: true }, { id: 'b', tty: false }])); assert.deepEqual(sessions(entry).map(s => s.id), ['a']);
++  respond(''); restore(entry, 'v7'); destroy(entry); listSprites(entry);
++  const scope = ['-o', 'test-org', '-s', 'herdr-test'];
++  assert.deepEqual(calls(), [
++    ['sprites', 'exec', '--no-port-forward', '--no-stdin', ...scope, '--', 'ls', '-o', 'x'],
++    ['sprites', 'exec', '--no-port-forward', '--stdin', ...scope, '--', 'cat'],
++    ['sprites', 'checkpoint', 'create', '--comment', 'Herdr before agent run', '--json', ...scope],
++    ['sprites', 'sessions', 'list', '--json', ...scope],
++    ['sprites', 'restore', 'v7', '--yes', ...scope],
++    ['sprites', 'destroy', 'herdr-test', '--yes', '-o', 'test-org'],
++    ['sprites', 'list', '-q', '-o', 'test-org'],
++  ]);
++  respond('{"sprite":"herdr-test"}'); assert.throws(() => checkpoint(entry), /no version ID/);
++});
+-- 
+2.56.1
+

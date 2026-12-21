@@ -6,9 +6,13 @@
   nodejs,
   git,
   sprite,
+  flyctl,
   # The Sprite CLI is unfree. Without it, the plugin uses the `sprite` on the
   # user's PATH (or `spriteBin` in the plugin's config.json).
   withSprite ? false,
+  # flyctl backs `"cli": "fly"` in config.json; otherwise `fly` comes from
+  # the user's PATH.
+  withFlyctl ? false,
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "herdr-sprites";
@@ -21,6 +25,10 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     rev = "68956f20a7ddacdb3014bd9e35803578ed9d4e5c";
     hash = "sha256-REp+2ja8XPPjrX5vX6EaDs3B88heTj9ebOFCGU0VwGE=";
   };
+
+  # `"cli": "fly"`, which also works with Sprites 2 organizations, and
+  # `image`/`init`/`imageAuthFromDocker` for custom container images.
+  patches = [./fly-backend.patch];
 
   nativeBuildInputs = [makeWrapper];
   nativeCheckInputs = [nodejs git];
@@ -43,9 +51,9 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   # and pane run it directly, and the bridge (which the action types into a
   # pane shell, so it does not inherit the action's environment) is launched
   # through it in place of process.execPath. The wrapper appends git (and
-  # optionally sprite) to PATH, so the user's own copies still win and the
-  # default `spriteBin = "sprite"` that gets saved in per-pane state never
-  # names a store path.
+  # optionally sprite and flyctl) to PATH, so the user's own copies still win
+  # and the default `spriteBin` (`sprite` or `fly`) that gets saved in
+  # per-pane state never names a store path.
   #
   # The `node` calls in src/auth.mjs and src/core.mjs run on the remote
   # Sprite with the image's node, and src/workspace.mjs and
@@ -57,7 +65,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     cp -r src package.json LICENSE "$out/"
 
     makeWrapper ${lib.getExe nodejs} "$out/libexec/node" \
-      --suffix PATH : ${lib.makeBinPath ([git] ++ lib.optional withSprite sprite)}
+      --suffix PATH : ${lib.makeBinPath ([git] ++ lib.optional withSprite sprite ++ lib.optional withFlyctl flyctl)}
 
     substitute herdr-plugin.toml "$out/herdr-plugin.toml" \
       --replace-fail '["node", ' "[\"$out/libexec/node\", "
